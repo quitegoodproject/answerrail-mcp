@@ -1,7 +1,10 @@
-FROM node:22-alpine
+FROM node:20-alpine
+
 WORKDIR /app
+
 ENV NODE_ENV=production
+
 COPY package.json ./
-COPY bin ./bin
-ENTRYPOINT ["node"]
-CMD ["bin/mcp-server.js"]
+COPY bin/ ./bin/
+
+CMD ["node", "bin/mcp-server.js"]

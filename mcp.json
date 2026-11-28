@@ -1,6 +1,6 @@
 {
   "name": "answerrail-mcp",
-  "version": "1.2.13",
+  "version": "1.2.15",
   "description": "6-category AI readiness, Schema.org JSON-LD, robots.txt AI bot rules, /llms.txt, Google Lighthouse 13.5 ARD 1.0 (ai-catalog.json), and 25,000-token price recall audit MCP server.",
   "author": "The Quite Good Project",
   "homepage": "https://answerrail.com",

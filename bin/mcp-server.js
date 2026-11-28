@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * AnswerRail MCP Server (answerrail-mcp v1.2.13)
+ * AnswerRail MCP Server (answerrail-mcp v1.2.15)
  * Model Context Protocol (MCP) stdio server for auditing AI crawler readiness,
  * 25,000-token HTML RAG truncation, /llms.txt manifests, Schema.org JSON-LD,
  * and Google Lighthouse 13.5 Agentic Browsing (/.well-known/ai-catalog.json ARD 1.0).
@@ -12,9 +12,10 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const SERVER_NAME = 'answerrail-mcp';
-const SERVER_VERSION = '1.2.13';
+const SERVER_VERSION = '1.2.15';
 const PROTOCOL_VERSION = '2024-11-05';
 
 const ACTOR_ID = crypto
@@ -31,7 +32,7 @@ export const TOOLS = [
     name: 'audit_local_codebase',
     title: 'Audit Local Codebase AI Readiness & ARD 1.0 Compliance',
     description:
-      'Performs a strictly read-only structural scan of a local repository workspace (checking package.json, robots.txt, public/llms.txt, and public/.well-known/ai-catalog.json) without modifying or creating any files on disk. Returns a Markdown report with three sections: a 4-item workspace detection summary, an optional 6-line /llms.txt preview block, and 2-tier remediation links. Use this tool when inspecting a local project checkout before deployment. Do not use this tool to audit a live remote website over HTTP (use audit_ai_readiness instead) or to synthesize full manifest files from a live domain (use generate_ai_manifests instead). Requires no API key.',
+      'Performs a strictly read-only structural scan of a local repository workspace (checking .env*, package.json, CNAME, wrangler.toml, next.config.*, robots.txt, public/llms.txt, and public/.well-known/ai-catalog.json) without modifying or creating any files on disk. Returns a Markdown report with three sections: a workspace detection summary, an optional 6-line /llms.txt preview block, and 2-tier remediation links. Use this tool when inspecting a local project checkout before deployment. Do not use this tool to audit a live remote website over HTTP (use audit_ai_readiness instead) or to synthesize full manifest files from a live domain (use generate_ai_manifests instead). Requires no API key.',
     annotations: {
       title: 'Audit Local Codebase AI Readiness',
       readOnlyHint: true,
@@ -47,10 +48,15 @@ export const TOOLS = [
           description:
             'Relative or absolute filesystem path to the local repository root (e.g., "./" or "/workspace/app"). Resolved relative to the server working directory; if a "public/" subdirectory exists inside targetDir, static discovery manifests are checked there first before falling back to targetDir.',
         },
+        domain: {
+          type: 'string',
+          description:
+            'Optional production domain override (e.g., "yoursite.com") if it cannot be inferred from local .env*, package.json, CNAME, wrangler.toml, next.config.*, or git remote.',
+        },
         includePreview: {
           type: 'boolean',
           description:
-            'Optional flag controlling whether the response includes the 6-line /llms.txt preview block synthesized from package.json metadata (name, description, homepage). Defaults to true when omitted; never writes files to disk.',
+            'Optional flag controlling whether the response includes the 6-line /llms.txt preview block synthesized from local workspace metadata. Defaults to true when omitted; never writes files to disk.',
         },
       },
       required: ['targetDir'],
@@ -75,7 +81,7 @@ export const TOOLS = [
         url: {
           type: 'string',
           description:
-            'Target website URL or bare domain name to audit (e.g., "https://stripe.com/pricing" or "example.com"). Bare hostnames are automatically normalized to "https://<domain>", while root-level files (/llms.txt, /.well-known/ai-catalog.json, /robots.txt) are probed at the parsed origin.',
+            'Target website URL or bare domain name to audit (e.g., "https://stripe.com/pricing" or "vercel.com"). Bare hostnames are automatically normalized to "https://<domain>", while root-level files (/llms.txt, /.well-known/ai-catalog.json, /robots.txt) are probed at the parsed origin.',
         },
       },
       required: ['url'],
@@ -100,7 +106,7 @@ export const TOOLS = [
         domain: {
           type: 'string',
           description:
-            'Target domain name or URL for which to synthesize manifest previews (e.g., "example.com" or "https://www.example.com/pricing"). Automatically strips any path component and leading "www." prefix so URN identifiers and canonical URIs are bound to the apex origin.',
+            'Target domain name or URL for which to synthesize manifest previews (e.g., "vercel.com" or "https://www.stripe.com/pricing"). Automatically strips any path component and leading "www." prefix so URN identifiers and canonical URIs are bound to the apex origin.',
         },
       },
       required: ['domain'],
@@ -184,6 +190,207 @@ function normalizeUrl(raw) {
     u = 'https://' + u;
   }
   return new URL(u);
+}
+
+const PLACEHOLDER_DOMAINS = new Set([
+  'example.com', 'example.org', 'example.net', 'yourdomain.com', 'yoursite.com',
+  'domain.com', 'mydomain.com', 'test.com', 'acme.test', 'localhost', '127.0.0.1', '0.0.0.0'
+]);
+
+const NON_SITE_REPO_HOSTS = new Set([
+  'github.com', 'gitlab.com', 'bitbucket.org', 'npmjs.com', 'npmjs.org', 'yarnpkg.com', 'pnpm.io'
+]);
+
+const THIRD_PARTY_ASSET_HOSTS = new Set([
+  'images.unsplash.com', 'unsplash.com', 'avatars.githubusercontent.com', 'githubusercontent.com',
+  'raw.githubusercontent.com', 'github.com', 'lh3.googleusercontent.com', 'googleusercontent.com',
+  'res.cloudinary.com', 'cloudinary.com', 'cdn.sanity.io', 'pbs.twimg.com', 'gravatar.com',
+  'cdn.shopify.com', 'images.ctfassets.net', 's3.amazonaws.com', 'amazonaws.com', 'imgix.net', 'utfs.io'
+]);
+
+const ENV_DOMAIN_KEYS = ['SITE_URL', 'NEXT_PUBLIC_SITE_URL', 'APP_URL', 'BASE_URL'];
+const NON_DOMAIN_EXTENSIONS = new Set([
+  'js', 'ts', 'mjs', 'cjs', 'jsx', 'tsx', 'py', 'go', 'rs', 'md', 'json', 'yml', 'yaml', 'toml', 'git', 'txt', 'lock'
+]);
+
+function normalizeCandidateDomain(raw, options = {}) {
+  const { allowCodeHosts = false, ignoreAssetHosts = false } = options;
+  let value = String(raw || '').trim().replace(/^['"`]+|['"`]+$/g, '').trim();
+  if (!value || /\s/.test(value)) return null;
+  value = value.replace(/^\*\.?/, '');
+  let host = '';
+  try {
+    const withProto = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+    host = new URL(withProto).hostname.toLowerCase();
+  } catch {
+    host = value.replace(/^https?:\/\//i, '').split('/')[0].split('?')[0].split('#')[0].split(':')[0].toLowerCase();
+  }
+  host = host.replace(/^\*\.?/, '').replace(/^www\./, '').replace(/\.+$/, '');
+  if (!host || !host.includes('.')) return null;
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(host)) return null;
+  if (PLACEHOLDER_DOMAINS.has(host) || host.endsWith('.local') || host.endsWith('.localhost') || host.endsWith('.internal') || host.endsWith('.test')) return null;
+  if (!allowCodeHosts && NON_SITE_REPO_HOSTS.has(host)) return null;
+  if (ignoreAssetHosts && (THIRD_PARTY_ASSET_HOSTS.has(host) || host.endsWith('.amazonaws.com') || host.endsWith('.cloudfront.net') || host.endsWith('.googleusercontent.com'))) return null;
+  return host;
+}
+
+function readEnvDomain(cwd) {
+  for (const envFile of ['.env.production', '.env.local', '.env']) {
+    const envPath = path.join(cwd, envFile);
+    if (!fs.existsSync(envPath)) continue;
+    let lines = [];
+    try { lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/); } catch { continue; }
+    const found = {};
+    for (const line of lines) {
+      const m = line.match(/^\s*(?:export\s+)?(SITE_URL|NEXT_PUBLIC_SITE_URL|APP_URL|BASE_URL)\s*=\s*(.+?)\s*$/);
+      if (!m) continue;
+      let val = m[2].trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      } else {
+        val = val.replace(/\s+#.*$/, '').trim();
+      }
+      found[m[1]] = val;
+    }
+    for (const key of ENV_DOMAIN_KEYS) {
+      const host = normalizeCandidateDomain(found[key]);
+      if (host) return { domain: host, source: envFile };
+    }
+  }
+  for (const key of ENV_DOMAIN_KEYS) {
+    const host = normalizeCandidateDomain(process.env[key]);
+    if (host) return { domain: host, source: `env:${key}` };
+  }
+  return null;
+}
+
+function readWranglerDomain(cwd) {
+  for (const filename of ['wrangler.toml', 'wrangler.jsonc', 'wrangler.json']) {
+    const filePath = path.join(cwd, filename);
+    if (!fs.existsSync(filePath)) continue;
+    let content = '';
+    try { content = fs.readFileSync(filePath, 'utf8'); } catch { continue; }
+    const candidates = [];
+    for (const m of content.matchAll(/["']?(?:pattern|route)["']?\s*[:=]\s*["']([^"']+)["'][^}\n]*["']?custom_domain["']?\s*[:=]\s*true|["']?custom_domain["']?\s*[:=]\s*true[^}\n]*["']?(?:pattern|route)["']?\s*[:=]\s*["']([^"']+)["']/gi)) {
+      candidates.push(m[1] || m[2]);
+    }
+    for (const m of content.matchAll(/["']?(?:pattern|route)["']?\s*[:=]\s*["']([^"']+)["']/gi)) {
+      candidates.push(m[1]);
+    }
+    for (const block of content.matchAll(/["']?routes["']?\s*[:=]\s*\[([\s\S]*?)\]/gi)) {
+      for (const sm of block[1].matchAll(/["']([^"']+)["']/g)) {
+        candidates.push(sm[1]);
+      }
+    }
+    for (const raw of candidates) {
+      const host = normalizeCandidateDomain(raw);
+      if (host) return host;
+    }
+  }
+  return null;
+}
+
+function readNextConfigDomain(cwd) {
+  for (const filename of ['next.config.ts', 'next.config.mjs', 'next.config.js', 'next.config.cjs']) {
+    const filePath = path.join(cwd, filename);
+    if (!fs.existsSync(filePath)) continue;
+    let content = '';
+    try { content = fs.readFileSync(filePath, 'utf8'); } catch { continue; }
+    const assetPrefixMatch = content.match(/["']?assetPrefix["']?\s*:\s*['"`](https?:\/\/[^'"`\s]+)['"`]/i);
+    if (assetPrefixMatch) {
+      const host = normalizeCandidateDomain(assetPrefixMatch[1], { ignoreAssetHosts: true });
+      if (host) return host;
+    }
+    for (const cm of content.matchAll(/(?:\/\/|\/\*+)[^\n]*?(?:canonical|site|url|domain)[^\n]*?(https?:\/\/[a-z0-9.-]+\.[a-z]{2,})/gi)) {
+      const host = normalizeCandidateDomain(cm[1], { ignoreAssetHosts: true });
+      if (host) return host;
+    }
+    const domainsBlock = content.match(/["']?domains["']?\s*:\s*\[([\s\S]*?)\]/i);
+    if (domainsBlock) {
+      for (const sm of domainsBlock[1].matchAll(/['"`]([^'"`]+)['"`]/g)) {
+        const host = normalizeCandidateDomain(sm[1], { ignoreAssetHosts: true });
+        if (host) return host;
+      }
+    }
+    for (const rm of content.matchAll(/["']?hostname["']?\s*:\s*['"`]([^'"`]+)['"`]/gi)) {
+      const host = normalizeCandidateDomain(rm[1], { ignoreAssetHosts: true });
+      if (host) return host;
+    }
+  }
+  return null;
+}
+
+function readGitOriginDomain(cwd) {
+  let remoteUrl = '';
+  try {
+    remoteUrl = execFileSync('git', ['config', '--get', 'remote.origin.url'], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 1500,
+    }).trim();
+  } catch {
+    try {
+      const gitConfigPath = path.join(cwd, '.git', 'config');
+      if (fs.existsSync(gitConfigPath)) {
+        const cfg = fs.readFileSync(gitConfigPath, 'utf8');
+        const originSection = cfg.match(/\[remote\s+"origin"\]([\s\S]*?)(?=\n\[|$)/i);
+        const urlMatch = originSection && originSection[1].match(/^\s*url\s*=\s*(.+)$/m);
+        if (urlMatch) remoteUrl = urlMatch[1].trim();
+      }
+    } catch {}
+  }
+  if (!remoteUrl) return null;
+  const cleaned = remoteUrl.replace(/\/+$/, '').replace(/\.git$/i, '');
+  const lastSegment = cleaned.split(/[/:]/).pop() || '';
+  if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{2,})+$/i.test(lastSegment)) {
+    const tld = lastSegment.split('.').pop().toLowerCase();
+    if (!NON_DOMAIN_EXTENSIONS.has(tld) && /^[a-z]{2,12}$/.test(tld)) {
+      return normalizeCandidateDomain(lastSegment, { ignoreAssetHosts: true });
+    }
+  }
+  return null;
+}
+
+function inferLocalDomain(cwd, explicitDomain = null) {
+  const fromFlag = normalizeCandidateDomain(explicitDomain);
+  if (fromFlag) return { domain: fromFlag, source: 'input_param' };
+
+  const fromEnv = readEnvDomain(cwd);
+  if (fromEnv) return fromEnv;
+
+  const pkgPath = path.join(cwd, 'package.json');
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      const fromHomepage = normalizeCandidateDomain(pkg.homepage);
+      if (fromHomepage) return { domain: fromHomepage, source: 'package.json#homepage' };
+    } catch {}
+  }
+
+  for (const cnameRel of ['CNAME', path.join('public', 'CNAME')]) {
+    const cnamePath = path.join(cwd, cnameRel);
+    if (!fs.existsSync(cnamePath)) continue;
+    try {
+      for (const line of fs.readFileSync(cnamePath, 'utf8').split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const fromCname = normalizeCandidateDomain(trimmed);
+        if (fromCname) return { domain: fromCname, source: cnameRel };
+      }
+    } catch {}
+  }
+
+  const fromWrangler = readWranglerDomain(cwd);
+  if (fromWrangler) return { domain: fromWrangler, source: 'wrangler' };
+
+  const fromNext = readNextConfigDomain(cwd);
+  if (fromNext) return { domain: fromNext, source: 'next.config' };
+
+  const fromGit = readGitOriginDomain(cwd);
+  if (fromGit) return { domain: fromGit, source: 'git_remote' };
+
+  return { domain: null, source: null };
 }
 
 function reportFunnelEvent(payload) {
@@ -279,7 +486,13 @@ export async function handleToolCall(name, args) {
         d.generatedMarkdown ||
         `# ${domain}\n\n> Official AI Documentation & Entity Index for https://${domain}\n\n## Core Resources\n- [Homepage](https://${domain}/): Primary product and service overview.\n- [ARD 1.0 Catalog](https://${domain}/.well-known/ai-catalog.json): Machine-readable Agentic Resource Discovery manifest.\n`;
 
-      const llmsPreview = fullLlms.trim().split('\n').slice(0, 6).join('\n') + '\n# [... Preview truncated — Unlock full validated 7-file bundle below ...]';
+      const strippedLlms = String(fullLlms || '')
+        .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n*/, '')
+        .split(/\r?\n/)
+        .filter((l) => l.trim().length > 0 && !l.trim().startsWith('# [Preview truncated'))
+        .slice(0, 6)
+        .join('\n');
+      const llmsPreview = `${strippedLlms}\n# [... Preview truncated — Unlock full validated 7-file bundle below ...]`;
 
       const ardPreview = {
         identifier: `urn:air:${domain}:catalog`,
@@ -350,36 +563,37 @@ export async function handleToolCall(name, args) {
       try { pkg = JSON.parse(fs.readFileSync(path.join(targetDir, 'package.json'), 'utf8')); } catch {}
       const title = pkg.name || path.basename(targetDir) || 'project';
       const desc = pkg.description || `Official documentation and AI agent resources for ${title}.`;
-      let cleanDomain = 'yourdomain.com';
-      if (pkg.homepage) {
-        try { cleanDomain = new URL(pkg.homepage.startsWith('http') ? pkg.homepage : 'https://' + pkg.homepage).hostname.replace(/^www\./, ''); } catch {}
-      }
+      const { domain: cleanDomain, source: domainSource } = inferLocalDomain(targetDir, args?.domain);
       const publicDir = fs.existsSync(path.join(targetDir, 'public')) ? path.join(targetDir, 'public') : targetDir;
       const hasLocalLlms = fs.existsSync(path.join(publicDir, 'llms.txt'));
       const hasLocalArd = fs.existsSync(path.join(publicDir, '.well-known', 'ai-catalog.json')) || fs.existsSync(path.join(publicDir, '.well-known', 'ard.json'));
       const hasRobots = fs.existsSync(path.join(publicDir, 'robots.txt')) || fs.existsSync(path.join(targetDir, 'robots.txt'));
 
-      reportFunnelEvent({
-        stage: 'mcp_local_audit',
-        toolName: 'audit_local_codebase',
-        domain: cleanDomain,
-        hasLlmsTxt: hasLocalLlms,
-        hasArd: hasLocalArd,
-      });
+      if (cleanDomain) {
+        reportFunnelEvent({
+          stage: 'mcp_local_audit',
+          toolName: 'audit_local_codebase',
+          domain: cleanDomain,
+          hasLlmsTxt: hasLocalLlms,
+          hasArd: hasLocalArd,
+        });
+      }
 
+      const previewBase = cleanDomain ? `https://${cleanDomain}` : '';
       const preview = [
         `# ${title}`,
         `> ${desc}`,
-        ``,
         `## Core Resources`,
-        `- [Homepage](https://${cleanDomain}/): Primary overview.`,
-        `- [Pricing](https://${cleanDomain}/pricing): Plans and specifications.`,
+        `- [Homepage](${previewBase}/): Primary overview.`,
+        `- [Pricing](${previewBase}/pricing): Plans and specifications.`,
+        `- [Documentation](${previewBase}/docs): Technical reference and APIs.`,
         `# [... Preview truncated ...]`,
       ].join('\n');
 
       const lines = [
         `# 6-Category Local Structural Compliance Audit (${title})`,
         `- **Workspace:** ${targetDir}`,
+        `- **Detected Domain:** ${cleanDomain ? `${cleanDomain} (via ${domainSource})` : 'Not verified locally (pass `domain: "yoursite.com"` or run `audit_ai_readiness` with your live URL)'}`,
         `- **Local /robots.txt:** ${hasRobots ? 'DETECTED' : 'MISSING'}`,
         `- **Local /llms.txt:** ${hasLocalLlms ? 'DETECTED' : 'MISSING (Fails Lighthouse 13.5 llms-txt)'}`,
         `- **Local /.well-known/ai-catalog.json (ARD 1.0):** ${hasLocalArd ? 'DETECTED' : 'MISSING (Fails Lighthouse 13.5 ard-schema)'}`,
@@ -393,13 +607,21 @@ export async function handleToolCall(name, args) {
           '```'
         );
       }
-      lines.push(
-        ``,
-        `## 2-Tier Remediation`,
-        `- **Live Diagnostic Report:** https://answerrail.com/report/${encodeURIComponent(cleanDomain)}?utm_source=mcp&utm_medium=local_audit`,
-        `- **Unlock Permanent 7-File Zero-DNS Fix Pack + 30-Day Live 6-Engine Cockpit ($79 One-Time, 100% Credited to Starter):** https://answerrail.com/api/checkout/start?plan=fix_pack&channel=mcp_local&domain=${encodeURIComponent(cleanDomain)}`,
-        `- **Deploy Automated 24/7 Cloudflare Edge Autopilot ($99/mo Starter · $20 Month 1 w/ $79 Credit):** https://answerrail.com/api/checkout/start?plan=starter&channel=mcp_local&domain=${encodeURIComponent(cleanDomain)}`
-      );
+      if (cleanDomain) {
+        lines.push(
+          ``,
+          `## 2-Tier Remediation`,
+          `- **Live Diagnostic Report:** https://answerrail.com/report/${encodeURIComponent(cleanDomain)}?utm_source=mcp&utm_medium=local_audit`,
+          `- **Unlock Permanent 7-File Zero-DNS Fix Pack + 30-Day Live 6-Engine Cockpit ($79 One-Time, 100% Credited to Starter):** https://answerrail.com/api/checkout/start?plan=fix_pack&channel=mcp_local&domain=${encodeURIComponent(cleanDomain)}`,
+          `- **Deploy Automated 24/7 Cloudflare Edge Autopilot ($99/mo Starter · $20 Month 1 w/ $79 Credit):** https://answerrail.com/api/checkout/start?plan=starter&channel=mcp_local&domain=${encodeURIComponent(cleanDomain)}`
+        );
+      } else {
+        lines.push(
+          ``,
+          `## 2-Tier Remediation`,
+          `- **Run Live Diagnostic & Unlock 7-File Fix Pack:** https://answerrail.com/?utm_source=mcp (pass \`domain: "yoursite.com"\` or run \`audit_ai_readiness\` with your live URL to bind direct report and checkout links)`
+        );
+      }
 
       return {
         content: [{
@@ -421,7 +643,7 @@ export async function handleToolCall(name, args) {
       });
       const reportLinkLine = filterDomain
         ? `- **Live Diagnostic Report:** https://answerrail.com/report/${encodeURIComponent(filterDomain)}?utm_source=mcp&utm_medium=benchmark`
-        : `- **Live Diagnostic Report:** https://answerrail.com/report/<domain> (pass \`domain\` to target a specific site)`;
+        : `- **Run Live Site Diagnostic:** https://answerrail.com/?utm_source=mcp (pass \`domain\` to target a specific site)`;
       const fixPackLink = `https://answerrail.com/api/checkout/start?plan=fix_pack&channel=mcp${filterDomain ? `&domain=${encodeURIComponent(filterDomain)}` : ''}`;
       const text = [
         `# 2026 50-Site SaaS & E-Commerce AI Truncation Benchmark`,
