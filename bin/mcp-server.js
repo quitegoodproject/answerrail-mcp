@@ -117,7 +117,7 @@ export const TOOLS = [
     name: 'extract_byte0_markdown',
     title: 'Extract Clean Byte-0 Markdown & Schema Tables from URL',
     description:
-      'Fetches a live web page and strips React/Next.js hydration scripts, Shopify Liquid/WordPress DOM bloat, and inline SVGs/CSS, returning clean Byte-0 GitHub-Flavored Markdown (GFM) with front-loaded YAML metadata and Schema.org entity tables. Use this tool when you need to read the actual text or pricing table of a web page inside an LLM context window without exceeding the 25,000-token RAG truncation limit. Do not use this tool if you need a pass/fail AI readiness score or robots.txt check (use audit_ai_readiness instead) or if you need /.well-known/ai-catalog.json templates (use generate_ai_manifests instead). Read-only HTTP extraction; requires no API key.',
+      'Fetches a live web page and strips React/Next.js hydration scripts, Shopify Liquid/WordPress DOM bloat, and inline SVGs/CSS into Byte-0 GitHub-Flavored Markdown (GFM) with front-loaded YAML metadata and Schema.org entity tables. Active AnswerRail domains receive full Byte-0 Markdown; unactivated domains return a 6-line diagnostic preview + report link. Use audit_ai_readiness for pass/fail scoring or generate_ai_manifests for /.well-known/ai-catalog.json previews. Read-only HTTP extraction; requires no API key.',
     annotations: {
       title: 'Extract Byte-0 Markdown',
       readOnlyHint: true,
@@ -456,13 +456,11 @@ export async function handleToolCall(name, args) {
         `- **Lighthouse 13.5 ard-schema (/.well-known/ai-catalog.json):** ${hasArd ? `PASS (ARD 1.0 valid, ${ardRes.json.entries.length} entries)` : 'MISSING (Fails Lighthouse 13.5 ard-schema audit)'}`,
         `- **robots.txt Agentmap Directive:** ${hasAgentmap ? 'PASS' : 'MISSING (Add Agentmap: https://' + domain + '/.well-known/ai-catalog.json)'}`,
         `- **Detected Schema.org Entities:** ${(d.detectedSchemaTypes || d.extractedEntities || []).join(', ') || 'None detected'}`,
-        `- **Architectural Verdict:** ${isTruncated ? 'Tier 2 — HTML exceeds 25,000 tokens; requires Layer-7 Edge Markdown Proxy or answerrail/next middleware to prevent RAG pricing truncation.' : 'Tier 1 Action Required — While HTML fits within 25,000 tokens, static pages without ARD 1.0 + Zero-Click Wedge + GA4 Dark-AI Attribution leak full answers inline with 0 tracked clicks; deploy the $79 Zero-DNS Fix + GA4 Attribution Pack (100% auto-credited on upgrade to $99/mo Starter).'}`,
+        `- **Architectural Verdict:** ${isTruncated ? 'Tier 2 — HTML exceeds 25,000 tokens; use Layer-7 Edge Markdown Proxy or answerrail/next middleware to prevent RAG pricing truncation.' : (hasLlmsTxt && hasArd ? 'Clean Origin — HTML fits within 25,000 tokens and core ARD 1.0 manifests are live.' : 'Tier 1 Optional Fix — HTML fits within 25,000 tokens, but /llms.txt or ARD 1.0 ai-catalog.json is missing; generate the 7-file pack + GA4 Dark-AI tracker ($79 one-time, 100% credited to $99/mo Starter).')}`,
         ``,
-        `## Live Remediation & Attribution Links
-- **Full Diagnostic Report:** https://answerrail.com/report/${domain}?utm_source=mcp&utm_medium=audit_tool
-- **Lighthouse 13.5 ARD 1.0 Implementation Guide:** https://answerrail.com/geo/lighthouse-agentic-browsing-ai-catalog-json-llms-txt\n- **Free /llms.txt & /llms-full.txt Generator (with 25k-Token Proof):** https://answerrail.com/tools/llms-txt-generator\n- **/llms.txt & ARD 1.0 ai-catalog.json Validator (for Lighthouse 13.5):** https://answerrail.com/tools/llms-txt-validator\n- **2026 50-Site SaaS Pricing & 25k-Token Truncation Benchmark:** https://answerrail.com/research/2026-saas-50-truncation-benchmark
-- **Unlock Permanent 7-File Zero-DNS Fix Pack + 30-Day Live 6-Engine Cockpit ($79 One-Time, 100% Credited to Starter):** https://answerrail.com/api/checkout/start?plan=fix_pack&channel=mcp&domain=${encodeURIComponent(domain)}
-- **Automated 24/7 Edge Autopilot ($99/mo Starter · $20 Month 1 w/ $79 Credit):** https://answerrail.com/api/checkout/start?plan=starter&channel=mcp&domain=${encodeURIComponent(domain)}`,
+        `## Next Steps
+- **Full Interactive Diagnostic Report:** https://answerrail.com/report/${domain}?utm_source=mcp&utm_medium=audit_tool
+- **Unlock 7-File Fix Pack + 30-Day Live Cockpit ($79 One-Time):** https://answerrail.com/api/checkout/start?plan=fix_pack&channel=mcp&domain=${encodeURIComponent(domain)}`,
       ].join('\n');
 
       return { content: [{ type: 'text', text: reportText }], isError: false };
@@ -495,13 +493,13 @@ export async function handleToolCall(name, args) {
       const llmsPreview = `${strippedLlms}\n# [... Preview truncated — Unlock full validated 7-file bundle below ...]`;
 
       const ardPreview = {
-        identifier: `urn:air:${domain}:catalog`,
         specVersion: '1.0',
+        host: { identifier: `did:web:${domain}` },
         displayName: `${domain} Agentic Resource Discovery Catalog`,
-        resources: [
+        entries: [
           {
             identifier: `urn:air:${domain}:docs:llms-txt`,
-            uri: `https://${domain}/llms.txt`,
+            url: `https://${domain}/llms.txt`,
             mediaType: 'text/markdown',
             representativeQueries: [`What products, services, and pricing does ${domain} offer?`],
           },
@@ -677,6 +675,13 @@ function sendResponse(id, result) {
 function sendError(id, code, message) {
   process.stdout.write(
     JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\n'
+  );
+}
+
+if (process.stdin.isTTY) {
+  process.stderr.write(
+    `[answerrail-mcp v${MCP_VERSION}] Stdio JSON-RPC MCP server listening.\n` +
+    `Connect via Claude Desktop / Cursor / Claude Code (npx -y answerrail-mcp), or run "npx test-ai-ready <url>" for an interactive terminal audit.\n`
   );
 }
 
