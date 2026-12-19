@@ -4,6 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![MCP](https://img.shields.io/badge/MCP-compatible-purple.svg)](https://modelcontextprotocol.io)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-quitegoodproject-answerrail-mcp-b071d1a3/badge.svg)](https://www.tensorblock.co/mcp/servers/github-quitegoodproject-answerrail-mcp-b071d1a3)
+
 Model Context Protocol (MCP) server for **6-category AI search readiness and Chrome Lighthouse 13.5 `agentic-browsing` (`llms-txt` & `ard-schema`) diagnostics** inside Claude Code, Claude Desktop, Cursor, Windsurf, and LobeHub. Zero API key required.
 
 ## Quick Install (Local `stdio` or Zero-Install Remote HTTP MCP)
