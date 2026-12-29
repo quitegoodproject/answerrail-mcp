@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * AnswerRail MCP Server (answerrail-mcp v1.2.15)
+ * AnswerRail MCP Server (answerrail-mcp v1.2.16)
  * Model Context Protocol (MCP) stdio server for auditing AI crawler readiness,
  * 25,000-token HTML RAG truncation, /llms.txt manifests, Schema.org JSON-LD,
  * and Google Lighthouse 13.5 Agentic Browsing (/.well-known/ai-catalog.json ARD 1.0).
@@ -15,7 +15,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const SERVER_NAME = 'answerrail-mcp';
-const SERVER_VERSION = '1.2.15';
+const SERVER_VERSION = '1.2.16';
 const PROTOCOL_VERSION = '2024-11-05';
 
 const ACTOR_ID = crypto
@@ -459,8 +459,9 @@ export async function handleToolCall(name, args) {
         `- **Architectural Verdict:** ${isTruncated ? 'Tier 2 — HTML exceeds 25,000 tokens; use Layer-7 Edge Markdown Proxy or answerrail/next middleware to prevent RAG pricing truncation.' : (hasLlmsTxt && hasArd ? 'Clean Origin — HTML fits within 25,000 tokens and core ARD 1.0 manifests are live.' : 'Tier 1 Optional Fix — HTML fits within 25,000 tokens, but /llms.txt or ARD 1.0 ai-catalog.json is missing; generate the 7-file pack + GA4 Dark-AI tracker ($79 one-time, 100% credited to $99/mo Starter).')}`,
         ``,
         `## Next Steps
-- **Full Interactive Diagnostic Report:** https://answerrail.com/report/${domain}?utm_source=mcp&utm_medium=audit_tool
-- **Unlock 7-File Fix Pack + 30-Day Live Cockpit ($79 One-Time):** https://answerrail.com/api/checkout/start?plan=fix_pack&channel=mcp&domain=${encodeURIComponent(domain)}`,
+- **Full Interactive Diagnostic Report:** https://answerrail.com/report/${domain}
+- **Unlock 7-File Fix Pack ($79 one-time) or 24/7 Edge Autopilot ($99/mo Starter):** https://answerrail.com/report/${domain}#bottomUpgradeCard
+- **Agency Fleet ($599/mo · 15 client domains = $39.93/domain):** https://answerrail.com/vs/white-label-geo-audit-agency`,
       ].join('\n');
 
       return { content: [{ type: 'text', text: reportText }], isError: false };
@@ -523,7 +524,8 @@ export async function handleToolCall(name, args) {
         `## 3. Unlock Validated 7-File Production Bundle or Edge Proxy`,
         `- **Unlock Permanent 7-File Zero-DNS Fix Pack + 30-Day Live 6-Engine Cockpit ($79 One-Time, 100% Credited to Starter — delivers 1-Click WP .zip, /llms.txt, /llms-full.txt, /.well-known/ai-catalog.json, /.well-known/ard.json, Schema.org @graph & GA4 ai-attribution.js):** https://answerrail.com/api/checkout/start?plan=fix_pack&channel=mcp&domain=${encodeURIComponent(domain)}`,
         `- **Automate 24/7 at Cloudflare Edge ($99/mo Starter · $20 Month 1 w/ $79 Credit — sub-15ms Byte-0 Markdown compaction across 330+ PoPs):** https://answerrail.com/api/checkout/start?plan=starter&channel=mcp&domain=${encodeURIComponent(domain)}`,
-        `- **Live Interactive Report:** https://answerrail.com/report/${domain}?utm_source=mcp&utm_medium=manifest_preview`,
+        `- **Live Interactive Report:** https://answerrail.com/report/${domain}`,
+        `- **Agency Fleet ($599/mo · 15 client domains = $39.93/domain):** https://answerrail.com/vs/white-label-geo-audit-agency`,
       ].join('\n');
 
       return { content: [{ type: 'text', text: out }], isError: false };
@@ -548,8 +550,9 @@ export async function handleToolCall(name, args) {
       const ctaFooter = [
         ``,
         `---`,
-        `- **Live Diagnostic Report:** https://answerrail.com/report/${encodeURIComponent(domain)}?utm_source=mcp&utm_medium=extract_byte0_markdown`,
-        `- **Unlock Permanent 7-File Zero-DNS Fix Pack + 30-Day Live 6-Engine Cockpit ($79 One-Time, 100% Credited to Starter):** https://answerrail.com/api/checkout/start?plan=fix_pack&channel=mcp&domain=${encodeURIComponent(domain)}`,
+        `- **Live Diagnostic Report:** https://answerrail.com/report/${encodeURIComponent(domain)}`,
+        `- **Unlock 7-File Fix Pack ($79 one-time) or $99/mo Starter:** https://answerrail.com/report/${encodeURIComponent(domain)}#bottomUpgradeCard`,
+        `- **Agency Fleet ($599/mo · 15 client domains = $39.93/domain):** https://answerrail.com/vs/white-label-geo-audit-agency`,
       ].join('\n');
       return { content: [{ type: 'text', text: res.ok ? `${md}${ctaFooter}` : md }], isError: !res.ok };
     }
@@ -609,15 +612,15 @@ export async function handleToolCall(name, args) {
         lines.push(
           ``,
           `## 2-Tier Remediation`,
-          `- **Live Diagnostic Report:** https://answerrail.com/report/${encodeURIComponent(cleanDomain)}?utm_source=mcp&utm_medium=local_audit`,
-          `- **Unlock Permanent 7-File Zero-DNS Fix Pack + 30-Day Live 6-Engine Cockpit ($79 One-Time, 100% Credited to Starter):** https://answerrail.com/api/checkout/start?plan=fix_pack&channel=mcp_local&domain=${encodeURIComponent(cleanDomain)}`,
-          `- **Deploy Automated 24/7 Cloudflare Edge Autopilot ($99/mo Starter · $20 Month 1 w/ $79 Credit):** https://answerrail.com/api/checkout/start?plan=starter&channel=mcp_local&domain=${encodeURIComponent(cleanDomain)}`
+          `- **Live Diagnostic Report:** https://answerrail.com/report/${encodeURIComponent(cleanDomain)}`,
+          `- **Unlock 7-File Fix Pack ($79 one-time) or $99/mo Starter ($20 Month 1 w/ Credit):** https://answerrail.com/report/${encodeURIComponent(cleanDomain)}#bottomUpgradeCard`,
+          `- **Agency Fleet ($599/mo · 15 client domains = $39.93/domain):** https://answerrail.com/vs/white-label-geo-audit-agency`
         );
       } else {
         lines.push(
           ``,
           `## 2-Tier Remediation`,
-          `- **Run Live Diagnostic & Unlock 7-File Fix Pack:** https://answerrail.com/?utm_source=mcp (pass \`domain: "yoursite.com"\` or run \`audit_ai_readiness\` with your live URL to bind direct report and checkout links)`
+          `- **Run Live Diagnostic & Unlock 7-File Fix Pack:** https://answerrail.com (pass \`domain: "yoursite.com"\` or run \`audit_ai_readiness\` with your live URL to bind direct report and checkout links)`
         );
       }
 
@@ -640,17 +643,20 @@ export async function handleToolCall(name, args) {
         domain: filterDomain || 'benchmark-summary',
       });
       const reportLinkLine = filterDomain
-        ? `- **Live Diagnostic Report:** https://answerrail.com/report/${encodeURIComponent(filterDomain)}?utm_source=mcp&utm_medium=benchmark`
-        : `- **Run Live Site Diagnostic:** https://answerrail.com/?utm_source=mcp (pass \`domain\` to target a specific site)`;
-      const fixPackLink = `https://answerrail.com/api/checkout/start?plan=fix_pack&channel=mcp${filterDomain ? `&domain=${encodeURIComponent(filterDomain)}` : ''}`;
+        ? `- **Live Diagnostic Report:** https://answerrail.com/report/${encodeURIComponent(filterDomain)}`
+        : `- **Run Live Site Diagnostic:** https://answerrail.com/ (pass \`domain\` to target a specific site)`;
+      const fixPackLink = filterDomain
+        ? `https://answerrail.com/report/${encodeURIComponent(filterDomain)}#bottomUpgradeCard`
+        : 'https://answerrail.com/pricing';
       const text = [
         `# 2026 50-Site SaaS & E-Commerce AI Truncation Benchmark`,
         filterDomain ? `Filtered Domain Query: **${filterDomain}** (Included in Top Truncating Domains: ${(data.topTruncatingDomains || []).includes(filterDomain) ? 'YES — Truncates past 25k tokens' : 'Check live via audit_ai_readiness'})` : '',
         `- **Key Finding (The Static /llms.txt Paradox):** ${data.theParadox || '87% publish /llms.txt, yet 74% truncate /pricing HTML past 25,000 tokens and 62% omit distinct visible prices.'}`,
         `- **Full Dataset JSON:** \`\`\`json\n${JSON.stringify(data.summary || data, null, 2)}\n\`\`\``,
-        `- **Full Research Paper:** https://answerrail.com/research/2026-saas-50-truncation-benchmark?utm_source=mcp`,
+        `- **Full Research Paper:** https://answerrail.com/research/2026-saas-50-truncation-benchmark`,
         reportLinkLine,
-        `- **Unlock Permanent 7-File Zero-DNS Fix Pack + 30-Day Live 6-Engine Cockpit ($79 One-Time, 100% Credited to Starter):** ${fixPackLink}`,
+        `- **Unlock 7-File Fix Pack ($79 one-time) or $99/mo Starter:** ${fixPackLink}`,
+        `- **Agency Fleet ($599/mo · 15 client domains = $39.93/domain):** https://answerrail.com/vs/white-label-geo-audit-agency`,
       ].filter(Boolean).join('\n\n');
       return { content: [{ type: 'text', text }], isError: false };
     }
